@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>五子棋 - 人机对战</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: "Microsoft Yahei", sans-serif;
+        }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #f5f5f5;
+        }
+
+        .game-container {
+            background-color: #fff;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .game-controls {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            padding: 10px;
+            background-color: #f8f8f8;
+            border-radius: 5px;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .status {
+            font-size: 18px;
+            font-weight: bold;
+            color: #4CAF50;
+        }
+
+        .difficulty-buttons {
+            display: flex;
+            gap: 8px;
+        }
+
+        .diff-btn {
+            padding: 6px 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+            background-color: #f0f0f0;
+            transition: all 0.2s;
+        }
+
+        .diff-btn.active {
+            background-color: #2196F3;
+            color: white;
+            border-color: #2196F3;
+        }
+
+        .diff-btn:hover:not(.active) {
+            background-color: #e0e0e0;
+        }
+
+        #restart-btn {
+            padding: 8px 16px;
+            background-color: #2196F3;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            transition: background-color 0.3s;
+        }
+
+        #restart-btn:hover {
+            background-color: #1976D2;
+        }
+
+        #chessboard {
+            display: grid;
+            grid-template-columns: repeat(15, 30px);
+            grid-template-rows: repeat(15, 30px);
+            gap: 1px;
+            background-color: #e0c890;
+            padding: 5px;
+            border-radius: 5px;
+        }
+
+        .cell {
+            width: 30px;
+            height: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            position: relative;
+        }
+
+        .cell:hover {
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+
+        .stone {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            position: absolute;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+        }
+
+        .black {
+            background-color: #000;
+        }
+
+        .white {
+            background-color: #fff;
+            border: 1px solid #ddd;
+        }
+
+        .winning-stone {
+            box-shadow: 0 0 10px 2px #ffeb3b;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>五子棋 - 人机对战</h1>
+        <div class="game-controls">
+            <div class="status" id="game-status">你的回合 (黑棋)</div>
+            <div class="difficulty-buttons">
+                <button class="diff-btn active" data-diff="easy">简单</button>
+                <button class="diff-btn" data-diff="medium">中等</button>
+                <button class="diff-btn" data-diff="hard">困难</button>
+            </div>
+            <button id="restart-btn">重新开始</button>
+        </div>
+        <div id="chessboard"></div>
+    </div>
+
+    <script>
+        // 游戏常量
+        const BOARD_SIZE = 15; // 15x15棋盘
+        const EMPTY = 0;
+        const BLACK = 1; // 玩家
+        const WHITE = 2; // 机器人
+
+        // 游戏状态
+        let board = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(EMPTY));
+        let currentPlayer = BLACK;
+        let gameOver = false;
+        let winningStones = [];
+        let currentDifficulty = 'easy'; // 默认简单难度
+
+        // DOM元素
+        const chessboardEl = document.getElementById('chessboard');
+        const statusEl = document.getElementById('game-status');
+        const restartBtn = document.getElementById('restart-btn');
+        const diffButtons = document.querySelectorAll('.diff-btn');
+
+        // 初始化棋盘
+        function initBoard() {
+            chessboardEl.innerHTML = '';
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = row;
+                    cell.dataset.col = col;
+                    cell.addEventListener('click', handleCellClick);
+                    chessboardEl.appendChild(cell);
+                }
+            }
+        }
+
+        // 处理棋盘点击
+        function handleCellClick(e) {
+            if (gameOver || currentPlayer !== BLACK) return;
+
+            const row = parseInt(e.target.dataset.row);
+            const col = parseInt(e.target.dataset.col);
+
+            // 检查位置是否为空
+            if (board[row][col] !== EMPTY) return;
+
+            // 玩家落子
+            placeStone(row, col, BLACK);
+            
+            // 检查玩家是否获胜
+            if (checkWin(row, col, BLACK)) {
+                endGame('你赢了！🎉');
+                highlightWinningStones();
+                return;
+            }
+
+            // 检查是否平局
+            if (isBoardFull()) {
+                endGame('平局！🤝');
+                return;
+            }
+
+            // 切换到机器人回合
+            currentPlayer = WHITE;
+            updateStatus('机器人思考中...');
+            
+            // 机器人延迟落子（模拟思考）
+            setTimeout(robotMove, 800);
+        }
+
+        // 放置棋子
+        function placeStone(row, col, player) {
+            board[row][col] = player;
+            const cell = document.querySelector(`.cell[data-row="${row}"][data-col="${col}"]`);
+            
+            const stone = document.createElement('div');
+            stone.className = `stone ${player === BLACK ? 'black' : 'white'}`;
+            cell.appendChild(stone);
+        }
+
+        // 机器人AI落子（根据难度调整策略）
+        function robotMove() {
+            if (gameOver) return;
+
+            let move = null;
+            
+            // 根据不同难度执行不同的AI逻辑
+            switch(currentDifficulty) {
+                case 'easy':
+                    // 简单难度：70%随机落子，30%基础防守/进攻
+                    move = Math.random() > 0.7 
+                        ? (findWinningMove(WHITE) || findWinningMove(BLACK) || findRandomMove())
+                        : findRandomMove();
+                    break;
+                    
+                case 'medium':
+                    // 中等难度：优先攻防，10%失误率
+                    move = Math.random() > 0.1
+                        ? (findWinningMove(WHITE) || findWinningMove(BLACK) || findGoodMove() || findRandomMove())
+                        : findRandomMove();
+                    break;
+                    
+                case 'hard':
+                    // 困难难度：精准攻防，还会预判活二、活三
+                    move = findWinningMove(WHITE) ||          // 自己赢
+                           findWinningMove(BLACK) ||          // 防玩家赢
+                           findThreeInARow(WHITE) ||          // 自己活三
+                           findThreeInARow(BLACK) ||          // 防玩家活三
+                           findTwoInARow(WHITE) ||            // 自己活二
+                           findTwoInARow(BLACK) ||            // 防玩家活二
+                           findGoodMove() ||                  // 优质点位
+                           findRandomMove();                  // 随机落子
+                    break;
+            }
+
+            if (move) {
+                placeStone(move.row, move.col, WHITE);
+                
+                // 检查机器人是否获胜
+                if (checkWin(move.row, move.col, WHITE)) {
+                    endGame('机器人赢了！😥');
+                    highlightWinningStones();
+                    return;
+                }
+
+                // 检查是否平局
+                if (isBoardFull()) {
+                    endGame('平局！🤝');
+                    return;
+                }
+
+                // 切换回玩家回合
+                currentPlayer = BLACK;
+                updateStatus(`你的回合 (黑棋) - ${getDiffText()}`);
+            }
+        }
+
+        // 获取难度文本
+        function getDiffText() {
+            const diffNames = {
+                easy: '简单',
+                medium: '中等',
+                hard: '困难'
+            };
+            return `难度：${diffNames[currentDifficulty]}`;
+        }
+
+        // 寻找能赢的落子位置（五子连珠）
+        function findWinningMove(player) {
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] === EMPTY) {
+                        // 模拟落子
+                        board[row][col] = player;
+                        if (checkWin(row, col, player, true)) {
+                            // 恢复棋盘
+                            board[row][col] = EMPTY;
+                            return { row, col };
+                        }
+                        // 恢复棋盘
+                        board[row][col] = EMPTY;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // 寻找活三（形成三个子，两边都有空位）
+        function findThreeInARow(player) {
+            const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
+            
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] === EMPTY) {
+                        // 模拟落子
+                        board[row][col] = player;
+                        
+                        for (let [dr, dc] of directions) {
+                            // 检查是否形成活三
+                            if (checkThree(row, col, player, dr, dc)) {
+                                board[row][col] = EMPTY;
+                                return { row, col };
+                            }
+                        }
+                        
+                        // 恢复棋盘
+                        board[row][col] = EMPTY;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // 检查是否形成活三
+        function checkThree(row, col, player, dr, dc) {
+            let count = 1;
+            let blockCount = 0;
+            
+            // 正向检查
+            for (let i = 1; i < 4; i++) {
+                const r = row + dr * i;
+                const c = col + dc * i;
+                if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE) {
+                    if (board[r][c] === player) {
+                        count++;
+                    } else if (board[r][c] !== EMPTY) {
+                        blockCount++;
+                        break;
+                    } else {
+                        break;
+                    }
+                } else {
+                    blockCount++;
+                    break;
+                }
+            }
+            
+            // 反向检查
+            for (let i = 1; i < 4; i++) {
+                const r = row - dr * i;
+                const c = col - dc * i;
+                if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE) {
+                    if (board[r][c] === player) {
+                        count++;
+                    } else if (board[r][c] !== EMPTY) {
+                        blockCount++;
+                        break;
+                    } else {
+                        break;
+                    }
+                } else {
+                    blockCount++;
+                    break;
+                }
+            }
+            
+            // 活三：3个子，且只有0-1个方向被阻挡
+            return count === 3 && blockCount <= 1;
+        }
+
+        // 寻找活二（形成两个子，两边都有空位）
+        function findTwoInARow(player) {
+            const directions = [[0, 1], [1, 0], [1, 1], [1, -1]];
+            
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] === EMPTY) {
+                        // 模拟落子
+                        board[row][col] = player;
+                        
+                        for (let [dr, dc] of directions) {
+                            // 检查是否形成活二
+                            if (checkTwo(row, col, player, dr, dc)) {
+                                board[row][col] = EMPTY;
+                                return { row, col };
+                            }
+                        }
+                        
+                        // 恢复棋盘
+                        board[row][col] = EMPTY;
+                    }
+                }
+            }
+            return null;
+        }
+
+        // 检查是否形成活二
+        function checkTwo(row, col, player, dr, dc) {
+            let count = 1;
+            let blockCount = 0;
+            
+            // 正向检查
+            for (let i = 1; i < 3; i++) {
+                const r = row + dr * i;
+                const c = col + dc * i;
+                if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE) {
+                    if (board[r][c] === player) {
+                        count++;
+                    } else if (board[r][c] !== EMPTY) {
+                        blockCount++;
+                        break;
+                    } else {
+                        break;
+                    }
+                } else {
+                    blockCount++;
+                    break;
+                }
+            }
+            
+            // 反向检查
+            for (let i = 1; i < 3; i++) {
+                const r = row - dr * i;
+                const c = col - dc * i;
+                if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE) {
+                    if (board[r][c] === player) {
+                        count++;
+                    } else if (board[r][c] !== EMPTY) {
+                        blockCount++;
+                        break;
+                    } else {
+                        break;
+                    }
+                } else {
+                    blockCount++;
+                    break;
+                }
+            }
+            
+            // 活二：2个子，且只有0-1个方向被阻挡
+            return count === 2 && blockCount <= 1;
+        }
+
+        // 寻找优质落子位置（优先棋盘中心和已有棋子周围）
+        function findGoodMove() {
+            const centerRow = Math.floor(BOARD_SIZE / 2);
+            const centerCol = Math.floor(BOARD_SIZE / 2);
+            
+            // 优先下中心
+            if (board[centerRow][centerCol] === EMPTY) {
+                return { row: centerRow, col: centerCol };
+            }
+            
+            // 收集所有有多个邻居的空位
+            const goodCells = [];
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] === EMPTY) {
+                        const neighborCount = countNeighbors(row, col);
+                        if (neighborCount >= 2) {
+                            goodCells.push({ 
+                                row, 
+                                col, 
+                                score: neighborCount + (1 / (Math.abs(row - centerRow) + Math.abs(col - centerCol) + 1))
+                            });
+                        }
+                    }
+                }
+            }
+            
+            // 按分数排序，返回最优解
+            if (goodCells.length > 0) {
+                goodCells.sort((a, b) => b.score - a.score);
+                return { row: goodCells[0].row, col: goodCells[0].col };
+            }
+            
+            return null;
+        }
+
+        // 统计邻居数量
+        function countNeighbors(row, col) {
+            let count = 0;
+            const directions = [[-1,-1], [-1,0], [-1,1], [0,-1], [0,1], [1,-1], [1,0], [1,1]];
+            
+            for (let [dr, dc] of directions) {
+                const r = row + dr;
+                const c = col + dc;
+                if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] !== EMPTY) {
+                    count++;
+                }
+            }
+            
+            return count;
+        }
+
+        // 检查是否有相邻棋子
+        function checkNeighbor(row, col) {
+            const directions = [[-1,-1], [-1,0], [-1,1], [0,-1], [0,1], [1,-1], [1,0], [1,1]];
+            for (let [dr, dc] of directions) {
+                const r = row + dr;
+                const c = col + dc;
+                if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] !== EMPTY) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // 随机落子（优先落子在已有棋子周围）
+        function findRandomMove() {
+            // 收集所有空位
+            const emptyCells = [];
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] === EMPTY) {
+                        // 优先选择有相邻棋子的位置
+                        const hasNeighbor = checkNeighbor(row, col);
+                        if (hasNeighbor) {
+                            emptyCells.unshift({ row, col }); // 放到前面
+                        } else {
+                            emptyCells.push({ row, col });
+                        }
+                    }
+                }
+            }
+
+            return emptyCells.length > 0 ? emptyCells[Math.floor(Math.random() * emptyCells.length)] : null;
+        }
+
+        // 检查是否获胜
+        function checkWin(row, col, player, simulate = false) {
+            // 检查四个方向：水平、垂直、两个对角线
+            const directions = [
+                [0, 1],  // 水平
+                [1, 0],  // 垂直
+                [1, 1],  // 对角线 \
+                [1, -1]  // 对角线 /
+            ];
+
+            for (let [dr, dc] of directions) {
+                let count = 1; // 当前棋子
+                let stones = [[row, col]];
+
+                // 正向检查
+                for (let i = 1; i < 5; i++) {
+                    const r = row + dr * i;
+                    const c = col + dc * i;
+                    if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === player) {
+                        count++;
+                        stones.push([r, c]);
+                    } else {
+                        break;
+                    }
+                }
+
+                // 反向检查
+                for (let i = 1; i < 5; i++) {
+                    const r = row - dr * i;
+                    const c = col - dc * i;
+                    if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c] === player) {
+                        count++;
+                        stones.push([r, c]);
+                    } else {
+                        break;
+                    }
+                }
+
+                // 五子连珠
+                if (count >= 5) {
+                    if (!simulate) {
+                        winningStones = stones;
+                    }
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // 高亮获胜棋子
+        function highlightWinningStones() {
+            for (let [row, col] of winningStones) {
+                const stone = document.querySelector(`.cell[data-row="${row}"][data-col="${col}"] .stone`);
+                stone.classList.add('winning-stone');
+            }
+        }
+
+        // 检查棋盘是否已满
+        function isBoardFull() {
+            for (let row = 0; row < BOARD_SIZE; row++) {
+                for (let col = 0; col < BOARD_SIZE; col++) {
+                    if (board[row][col] === EMPTY) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        // 更新游戏状态
+        function updateStatus(message) {
+            statusEl.textContent = message;
+        }
+
+        // 结束游戏
+        function endGame(message) {
+            gameOver = true;
+            updateStatus(`${message} - ${getDiffText()}`);
+        }
+
+        // 切换难度
+        function switchDifficulty(diff) {
+            currentDifficulty = diff;
+            
+            // 更新按钮样式
+            diffButtons.forEach(btn => {
+                if (btn.dataset.diff === diff) {
+                    btn.classList.add('active');
+                } else {
+                    btn.classList.remove('active');
+                }
+            });
+            
+            // 如果游戏未结束，更新状态显示
+            if (!gameOver) {
+                updateStatus(`${currentPlayer === BLACK ? '你的回合 (黑棋)' : '机器人思考中...'} - ${getDiffText()}`);
+            }
+        }
+
+        // 重新开始游戏
+        function restartGame() {
+            // 重置游戏状态
+            board = Array(BOARD_SIZE).fill().map(() => Array(BOARD_SIZE).fill(EMPTY));
+            currentPlayer = BLACK;
+            gameOver = false;
+            winningStones = [];
+            
+            // 重新初始化棋盘
+            initBoard();
+            updateStatus(`你的回合 (黑棋) - ${getDiffText()}`);
+        }
+
+        // 绑定事件监听
+        function bindEvents() {
+            // 重启按钮
+            restartBtn.addEventListener('click', restartGame);
+            
+            // 难度按钮
+            diffButtons.forEach(btn => {
+                btn.addEventListener('click', () => {
+                    switchDifficulty(btn.dataset.diff);
+                    // 如果游戏进行中，不重置游戏，只切换难度
+                    if (gameOver) {
+                        restartGame();
+                    }
+                });
+            });
+        }
+
+        // 初始化游戏
+        function initGame() {
+            initBoard();
+            bindEvents();
+            updateStatus(`你的回合 (黑棋) - ${getDiffText()}`);
+        }
+
+        // 启动游戏
+        initGame();
+    </script>
+</body>
+</html>
